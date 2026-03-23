@@ -26,7 +26,7 @@ const Auth = {
           </div>
           <div class="form-group">
             <label>Password</label>
-            <input type="password" id="login-password" placeholder="â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢"/>
+            <input type="password" id="login-password" placeholder="••••••••"/>
           </div>
           <button class="btn-primary" id="btn-login" onclick="Auth.doLogin()">
             <span>ENTER THE GATE</span>
@@ -61,43 +61,52 @@ const Auth = {
     document.getElementById('auth-form-register').style.display = tab === 'register' ? '' : 'none';
   },
 
+  // 🔐 LOGIN
   async doLogin() {
     const email = document.getElementById('login-email').value.trim();
     const password = document.getElementById('login-password').value;
-    if (!email || !password) return Toast.show('error', 'âš ', 'Missing Fields', 'Enter email and password');
 
-    const btn = document.getElementById('btn-login');
-    btn.disabled = true;
     try {
-      const data = await Api.login({ email, password });
-      Api.setToken(data.token);
-      App.setUser(data.user);
-      if (data.needsGoal) App.showGoal();
-      else App.showDashboard();
+      const userCred = await auth.signInWithEmailAndPassword(email, password);
+      const uid = userCred.user.uid;
+
+      // 🔥 APPLY PENALTY
+      await applyDailyPenalty(uid);
+
+      // 📊 LOAD USER DATA
+      const doc = await db.collection('users').doc(uid).get();
+      App.user = doc.data();
+
+      App.showDashboard();
+
     } catch (e) {
-      Toast.show('error', 'âœ—', 'Login Failed', e.message);
-      btn.disabled = false;
+      Toast.show('error', '✗', 'Login Failed', e.message);
     }
   },
 
+  // 🆕 REGISTER
   async doRegister() {
     const name = document.getElementById('reg-name').value.trim();
     const email = document.getElementById('reg-email').value.trim();
     const password = document.getElementById('reg-password').value;
 
-    if (!name || !email || !password) return Toast.show('error', 'âš ', 'Missing Fields', 'Fill all fields');
-    if (password.length < 6) return Toast.show('error', 'âš ', 'Weak Password', 'Minimum 6 characters');
-
-    const btn = document.getElementById('btn-register');
-    btn.disabled = true;
     try {
-      const data = await Api.register({ name, email, password });
-      Api.setToken(data.token);
-      App.setUser(data.user);
+      const userCred = await auth.createUserWithEmailAndPassword(email, password);
+
+      await db.collection('users').doc(userCred.user.uid).set({
+        name,
+        email,
+        xp: 0,
+        rank: "E",
+        lastTaskDate: "",
+        lastPenaltyDate: ""
+      });
+
+      App.user = { uid: userCred.user.uid };
       App.showGoal();
+
     } catch (e) {
-      Toast.show('error', 'âœ—', 'Registration Failed', e.message);
-      btn.disabled = false;
+      Toast.show('error', '✗', 'Registration Failed', e.message);
     }
   }
 };

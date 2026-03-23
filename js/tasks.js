@@ -10,7 +10,7 @@ const Tasks = {
 
     const xpReward = isExtra ? 200 : 100;
     const today = new Date().toDateString();
-    const taskDoneToday = App.user.lastTaskDate === today;
+    const taskDoneToday = App.user?.lastTaskDate === today;
 
     return `
     <div class="task-content">
@@ -64,11 +64,10 @@ const Tasks = {
     </div>`;
   },
 
+  // 🟢 DAILY LOAD (abhi API use kar rahe ho — later Firebase karenge)
   async loadDaily() {
     try {
       const data = await Api.getDailyTask();
-      if (!data.task) throw new Error('Task payload missing');
-
       this.currentDaily = data;
 
       const el = document.getElementById('daily-task-content');
@@ -77,7 +76,7 @@ const Tasks = {
     } catch (e) {
       const el = document.getElementById('daily-task-content');
       if (el) {
-        el.innerHTML = `<div class="empty-state">Failed to load mission. Try refreshing.</div>`;
+        el.innerHTML = `<div class="empty-state">Failed to load mission.</div>`;
       }
     }
   },
@@ -88,8 +87,6 @@ const Tasks = {
 
     try {
       const data = await Api.getExtraTask();
-      if (!data.task) throw new Error('Task payload missing');
-
       this.currentExtra = data;
 
       const el = document.getElementById('extra-task-content');
@@ -103,19 +100,32 @@ const Tasks = {
     }
   },
 
+  // 🔥 DAILY COMPLETE
   async completeDaily() {
     const btn = document.getElementById('btn-complete-daily');
     if (btn) btn.disabled = true;
 
     try {
-      const task = this.currentDaily?.task;
+      const user = firebase.auth().currentUser;
+      if (!user) throw new Error("User not logged in");
 
-      const data = await Api.completeTask({
-        taskId: Date.now(),
-        taskTitle: task?.title || 'Daily Task'
+      const ref = db.collection('users').doc(user.uid);
+      const doc = await ref.get();
+      let data = doc.data();
+
+      let newXP = (data.xp || 0) + 100;
+      let newRank = getRankFromXP(newXP);
+
+      await ref.update({
+        xp: newXP,
+        rank: newRank,
+        lastTaskDate: new Date().toDateString()
       });
 
-      App.user = data.user;
+      // 🔥 LOCAL UPDATE FIX
+      App.user.xp = newXP;
+      App.user.rank = newRank;
+      App.user.lastTaskDate = new Date().toDateString();
 
       const badge = document.getElementById('task-status-badge');
       if (badge) {
@@ -124,26 +134,12 @@ const Tasks = {
       }
 
       const el = document.getElementById('daily-task-content');
-      if (el && task) {
-        el.innerHTML = this.renderTask(task, this.currentDaily?.topic || 'DSA', false);
+      if (el && this.currentDaily?.task) {
+        el.innerHTML = this.renderTask(this.currentDaily.task, this.currentDaily?.topic || 'DSA', false);
       }
 
-      Dashboard.updateStats(data.user);
-      FX.xpGain(data.xpGained);
-
-      if (data.bonusXp) {
-        setTimeout(() => {
-          Toast.show('level', '🔥', '7-DAY STREAK!', `+${data.bonusXp} bonus XP awarded!`);
-        }, 600);
-      }
-
-      if (data.leveled) {
-        setTimeout(() => FX.levelUp(data.user.level), 800);
-      }
-
-      if (data.ranked && !data.leveled) {
-        setTimeout(() => FX.rankUp(data.user.rank), 800);
-      }
+      Dashboard.updateStats(App.user);
+      FX.xpGain(100);
 
     } catch (e) {
       Toast.show('error', '✗', 'Error', e.message);
@@ -151,30 +147,32 @@ const Tasks = {
     }
   },
 
+  // 🔥 EXTRA COMPLETE
   async completeExtra() {
     const btn = document.getElementById('btn-complete-extra');
     if (btn) btn.disabled = true;
 
     try {
-      const task = this.currentExtra?.task;
+      const user = firebase.auth().currentUser;
+      if (!user) throw new Error("User not logged in");
 
-      const data = await Api.completeExtra({
-        taskId: Date.now(),
-        taskTitle: task?.title || 'Bonus Task'
+      const ref = db.collection('users').doc(user.uid);
+      const doc = await ref.get();
+      let data = doc.data();
+
+      let newXP = (data.xp || 0) + 200;
+      let newRank = getRankFromXP(newXP);
+
+      await ref.update({
+        xp: newXP,
+        rank: newRank
       });
 
-      App.user = data.user;
+      App.user.xp = newXP;
+      App.user.rank = newRank;
 
-      Dashboard.updateStats(data.user);
-      FX.xpGain(data.xpGained, true);
-
-      if (data.leveled) {
-        setTimeout(() => FX.levelUp(data.user.level), 800);
-      }
-
-      if (data.ranked && !data.leveled) {
-        setTimeout(() => FX.rankUp(data.user.rank), 800);
-      }
+      Dashboard.updateStats(App.user);
+      FX.xpGain(200, true);
 
     } catch (e) {
       Toast.show('error', '✗', 'Error', e.message);
@@ -182,7 +180,7 @@ const Tasks = {
     }
   },
 
-  // 🔥 SHADOW GRIND MODE (ULTRA MODE)
+  // 💀 ULTRA MODE
   async startUltra() {
     try {
       const data = await Api.post('/tasks/ultra');
@@ -195,12 +193,7 @@ const Tasks = {
           <div class="task-title">ENDLESS TRAINING ACTIVATED</div>
 
           ${data.questions.map((q, i) => `
-            <div style="
-              margin:10px 0;
-              padding:12px;
-              border:1px solid var(--border-dim);
-              border-radius:4px;
-            ">
+            <div style="margin:10px 0;padding:12px;border:1px solid var(--border-dim);border-radius:4px;">
               <b>${i + 1}. ${q.title}</b>
               <div class="task-difficulty diff-${q.difficulty}">
                 ${q.difficulty}
